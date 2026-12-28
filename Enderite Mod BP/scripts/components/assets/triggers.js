@@ -32,9 +32,13 @@ export function entitySpawn(data) {
 export function entityHitEntity(data) {
   const { damagingEntity: player, hitEntity: entity } = data;
   if (
-    player?.typeId === "minecraft:player" &&
-    entity?.getComponent("type_family")?.hasTypeFamily("ed:shulker")
+    !player?.isValid ||
+    !entity?.isValid ||
+    player.typeId !== "minecraft:player"
   ) {
+    return;
+  }
+  if (entity.getComponent("type_family")?.hasTypeFamily("ed:shulker")) {
     player.onScreenDisplay.setActionBar({
       translate: "actionbar.ed:shulker_destroy_hint"
     });

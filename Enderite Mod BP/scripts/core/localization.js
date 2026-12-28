@@ -315,3 +315,24 @@ export const VOID_ANVIL_STRINGS = {
         applied: "§aApplied Void Floating {level} to {item}!"
     }
 };
+
+/**
+ * Dictionary of actionbar messages for in-world Shulker Box upgrades.
+ */
+export const SHULKER_UPGRADE_STRINGS = {
+    es_mx: {
+        needIngots: "§cNecesitas 4 Lingotes de Enderita para mejorar esta Caja de Shulker",
+        upgraded: "§aCaja de Shulker mejorada a Enderita (ítems conservados)",
+        failed: "§cNo se pudo mejorar esta Caja de Shulker"
+    },
+    es: {
+        needIngots: "§cNecesitas 4 Lingotes de Enderita para mejorar esta Caja de Shulker",
+        upgraded: "§aCaja de Shulker mejorada a Enderita (objetos conservados)",
+        failed: "§cNo se pudo mejorar esta Caja de Shulker"
+    },
+    en: {
+        needIngots: "§cYou need 4 Enderite Ingots to upgrade this Shulker Box",
+        upgraded: "§aShulker Box upgraded to Enderite (items preserved)",
+        failed: "§cCould not upgrade this Shulker Box"
+    }
+};

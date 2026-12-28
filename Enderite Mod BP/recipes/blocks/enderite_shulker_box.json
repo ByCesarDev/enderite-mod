@@ -8,16 +8,19 @@
       "crafting_table"
     ],
     "pattern": [
-      " # ",
-      "#U#",
-      " # "
+      "#S#",
+      " C ",
+      "#S#"
     ],
     "key": {
       "#": {
         "item": "ed:enderite_ingot"
       },
-      "U": {
-        "item": "minecraft:undyed_shulker_box"
+      "S": {
+        "item": "minecraft:shulker_shell"
+      },
+      "C": {
+        "item": "minecraft:chest"
       }
     },
     "result": {

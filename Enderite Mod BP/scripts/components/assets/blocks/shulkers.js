@@ -1,9 +1,11 @@
 import {
   BlockComponentOnPlaceEvent,
   BlockComponentTickEvent,
+  BlockPermutation,
   BlockTypes,
   EnchantmentTypes,
   Entity,
+  GameMode,
   ItemStack,
   Player,
   PlayerInteractWithEntityAfterEvent,
@@ -12,12 +14,80 @@ import {
 } from "@minecraft/server";
 import { shulkersConfig } from "../config/shulkersConfig.js";
 import { addItem, getConnectedHoppers, hasSpaceInContainer } from "../Utils.js";
+import { getLanguage, SHULKER_UPGRADE_STRINGS } from "../../../core/localization.js";
 
 const SHULKER_BLOCK = "ed:enderite_shulker_box";
 const SHULKER_ENTITY = "ed:default_shulker";
+const ENDERITE_INGOT_ID = "ed:enderite_ingot";
+const UPGRADE_INGOT_COST = 4;
 
 const DYNAMIC_PROPERTY_KEY = "ed:container_data";
 const pendingPlacements = new Map();
+const upgradeCooldowns = new Map();
+const upgradingBlocks = new Set();
+const DEBUG_SHULKER = false;
+
+function isVanillaShulkerBox(typeId) {
+  if (!typeId || typeof typeId !== "string") return false;
+  return (
+    typeId === "minecraft:undyed_shulker_box" ||
+    typeId === "minecraft:shulker_box" ||
+    (typeId.startsWith("minecraft:") && typeId.endsWith("_shulker_box"))
+  );
+}
+
+function getCardinalFacingPlayer(player) {
+  try {
+    const view = player.getViewDirection();
+    if (Math.abs(view.x) > Math.abs(view.z)) {
+      return view.x > 0 ? "west" : "east";
+    }
+    return view.z > 0 ? "north" : "south";
+  } catch {
+    return "north";
+  }
+}
+
+function countItemInContainer(container, typeId) {
+  let total = 0;
+  for (let i = 0; i < container.size; i++) {
+    const stack = container.getItem(i);
+    if (stack && stack.typeId === typeId) {
+      total += stack.amount;
+    }
+  }
+  return total;
+}
+
+function consumeItemFromContainer(container, typeId, amount, preferredSlot = -1) {
+  let remaining = amount;
+  const consumeFromSlot = (slot) => {
+    if (remaining <= 0) return;
+    const stack = container.getItem(slot);
+    if (!stack || stack.typeId !== typeId) return;
+    if (stack.amount > remaining) {
+      stack.amount -= remaining;
+      container.setItem(slot, stack);
+      remaining = 0;
+    } else {
+      remaining -= stack.amount;
+      container.setItem(slot, undefined);
+    }
+  };
+
+  if (preferredSlot >= 0 && preferredSlot < container.size) {
+    consumeFromSlot(preferredSlot);
+  }
+  for (let i = 0; i < container.size && remaining > 0; i++) {
+    if (i === preferredSlot) continue;
+    consumeFromSlot(i);
+  }
+  return remaining === 0;
+}
+
+function debugLog(message) {
+  if (DEBUG_SHULKER) console.warn(message);
+}
 
 function serializeContainer(container) {
   const data = [];
@@ -329,7 +399,7 @@ function getShulkerEntity(dimension, location) {
     const atBlock = dimension.getEntitiesAtBlockLocation(location);
     const found = atBlock.find((e) => e.typeId === SHULKER_ENTITY && e.isValid);
     if (found) {
-      console.warn(`[Shulker Debug] Found shulker entity at exact block location: ${location.x},${location.y},${location.z}`);
+      debugLog(`[Shulker Debug] Found shulker entity at exact block location: ${location.x},${location.y},${location.z}`);
       return found;
     }
   } catch {}
@@ -342,57 +412,187 @@ function getShulkerEntity(dimension, location) {
     });
     const found = nearby.find((e) => e.isValid);
     if (found) {
-      console.warn(`[Shulker Debug] Found shulker entity via radius search at: ${location.x},${location.y},${location.z}`);
+      debugLog(`[Shulker Debug] Found shulker entity via radius search at: ${location.x},${location.y},${location.z}`);
     }
     return found;
   } catch {}
 
-  console.warn(`[Shulker Debug] WARNING: No shulker entity found at ${location.x},${location.y},${location.z}`);
+  debugLog(`[Shulker Debug] WARNING: No shulker entity found at ${location.x},${location.y},${location.z}`);
   return undefined;
 }
 
 function extractDataFromItem(item) {
   if (!item) {
-    console.warn(`[Shulker Debug] extractDataFromItem called with empty/null item`);
+    debugLog(`[Shulker Debug] extractDataFromItem called with empty/null item`);
     return null;
   }
   try {
     const dp = item.getDynamicProperty(DYNAMIC_PROPERTY_KEY);
-    console.warn(`[Shulker Debug] Read DynamicProperty from ${item.typeId}: ${dp ? "DATA PRESENT (" + dp.length + " chars)" : "NO DATA"}`);
+    debugLog(`[Shulker Debug] Read DynamicProperty from ${item.typeId}: ${dp ? "DATA PRESENT (" + dp.length + " chars)" : "NO DATA"}`);
     if (dp) return dp;
   } catch (err) {
-    console.warn(`[Shulker Debug] Error reading DynamicProperty: ${err}`);
+    debugLog(`[Shulker Debug] Error reading DynamicProperty: ${err}`);
   }
   return null;
 }
 
 if (world.beforeEvents?.playerInteractWithBlock?.subscribe) {
   world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
-    if (event.itemStack?.typeId !== SHULKER_BLOCK) return;
     const player = event.player;
     if (!player?.isValid) return;
 
-    console.warn(`[Shulker Debug] beforeEvents.playerInteractWithBlock: Player ${player.name} interacted with ${event.itemStack.typeId}`);
+    // 1. In-world upgrade: Sneak + Right-click a placed vanilla Shulker Box holding Enderite Ingot
+    if (
+      player.isSneaking &&
+      event.itemStack?.typeId === ENDERITE_INGOT_ID &&
+      isVanillaShulkerBox(event.block?.typeId)
+    ) {
+      event.cancel = true;
+
+      const now = Date.now();
+      const last = upgradeCooldowns.get(player.id) || 0;
+      if (now - last < 400) return;
+      upgradeCooldowns.set(player.id, now);
+
+      const block = event.block;
+      const dimension = block.dimension;
+      const loc = { x: block.location.x, y: block.location.y, z: block.location.z };
+      const blockKey = `${dimension.id}:${loc.x},${loc.y},${loc.z}`;
+      if (upgradingBlocks.has(blockKey)) return;
+      upgradingBlocks.add(blockKey);
+
+      system.run(() => {
+        let handedOffToTimeout = false;
+        try {
+          if (!player?.isValid) return;
+          const lang = getLanguage(player);
+          const strings = SHULKER_UPGRADE_STRINGS[lang] || SHULKER_UPGRADE_STRINGS.en;
+
+          const currentBlock = dimension.getBlock(loc);
+          if (!currentBlock || !isVanillaShulkerBox(currentBlock.typeId)) return;
+
+          const isCreative = player.getGameMode() === GameMode.Creative;
+          const playerInv = player.getComponent("inventory")?.container;
+          if (!isCreative) {
+            if (!playerInv || countItemInContainer(playerInv, ENDERITE_INGOT_ID) < UPGRADE_INGOT_COST) {
+              player.onScreenDisplay?.setActionBar?.(strings.needIngots);
+              try { player.playSound("note.bass", { pitch: 0.7, volume: 0.8 }); } catch {}
+              return;
+            }
+          }
+
+          const blockInv = currentBlock.getComponent("inventory")?.container;
+          if (!blockInv) {
+            player.onScreenDisplay?.setActionBar?.(strings.failed);
+            return;
+          }
+
+          // Clone every ItemStack natively to preserve 100% of NBT (enchants, trims, names, potions, banners, etc.)
+          const clonedItems = [];
+          for (let i = 0; i < blockInv.size; i++) {
+            const stack = blockInv.getItem(i);
+            clonedItems.push(stack ? stack.clone() : undefined);
+          }
+
+          // Clear vanilla shulker container before replacing block to prevent item drops/duplication
+          for (let i = 0; i < blockInv.size; i++) {
+            if (clonedItems[i]) {
+              blockInv.setItem(i, undefined);
+            }
+          }
+
+          if (!isCreative && playerInv) {
+            consumeItemFromContainer(playerInv, ENDERITE_INGOT_ID, UPGRADE_INGOT_COST, player.selectedSlotIndex);
+          }
+
+          const cardinalDir = getCardinalFacingPlayer(player);
+          const perm = BlockPermutation.resolve(SHULKER_BLOCK, {
+            "minecraft:cardinal_direction": cardinalDir,
+            "ed:was_placed": true,
+            "ed:collision_mode": true,
+          });
+          currentBlock.setPermutation(perm);
+
+          const spawnLoc = currentBlock.bottomCenter();
+          let [entity] = dimension.getEntities({
+            type: SHULKER_ENTITY,
+            location: spawnLoc,
+            maxDistance: 0.75,
+          });
+          if (!entity?.isValid) {
+            entity = dimension.spawnEntity(SHULKER_ENTITY, spawnLoc, {
+              spawnEvent: "ed:switch_to_enderite_shulker_box",
+            });
+          }
+          if (entity?.isValid) {
+            entity.nameTag = "tile.ed:enderite_shulker_box.name";
+            try {
+              entity.setProperty("ed:cardinal_direction", cardinalDir);
+            } catch {}
+          }
+
+          const dropPos = currentBlock.center();
+          handedOffToTimeout = true;
+          system.runTimeout(() => {
+            try {
+              const targetEntity = entity?.isValid ? entity : getShulkerEntity(dimension, loc);
+              const targetInv = targetEntity?.isValid ? targetEntity.getComponent("inventory")?.container : null;
+              if (targetInv) {
+                for (let i = 0; i < Math.min(clonedItems.length, targetInv.size); i++) {
+                  if (clonedItems[i]) {
+                    targetInv.setItem(i, clonedItems[i]);
+                  }
+                }
+              } else {
+                // Fail-safe: never lose items even if entity failed to initialize
+                for (const stack of clonedItems) {
+                  if (stack) {
+                    try { dimension.spawnItem(stack, dropPos); } catch {}
+                  }
+                }
+              }
+            } finally {
+              upgradingBlocks.delete(blockKey);
+            }
+          }, 1);
+
+          player.onScreenDisplay?.setActionBar?.(strings.upgraded);
+          try { dimension.playSound("block.smithing_table.use", dropPos); } catch {}
+        } catch (err) {
+          debugLog(`[Shulker Debug] Error upgrading vanilla shulker: ${err}`);
+        } finally {
+          if (!handedOffToTimeout) {
+            upgradingBlocks.delete(blockKey);
+          }
+        }
+      });
+      return;
+    }
+
+    // 2. Track Enderite Shulker Box placement data
+    if (event.itemStack?.typeId !== SHULKER_BLOCK) return;
+
+    debugLog(`[Shulker Debug] beforeEvents.playerInteractWithBlock: Player ${player.name} interacted with ${event.itemStack.typeId}`);
     const data = extractDataFromItem(event.itemStack);
     if (data) {
       pendingPlacements.set(player.id, data);
-      console.warn(`[Shulker Debug] Stored pending placement data for player ID ${player.id}`);
+      debugLog(`[Shulker Debug] Stored pending placement data for player ID ${player.id}`);
     } else {
-      console.warn(`[Shulker Debug] No container data on item held by ${player.name}`);
+      debugLog(`[Shulker Debug] No container data on item held by ${player.name}`);
     }
   });
 }
 
 function processPlacementRestoration(player, block) {
   if (!player?.isValid || !block?.dimension) return;
-  console.warn(`[Shulker Debug] processPlacementRestoration triggered for player ${player.name} at block ${block.location.x},${block.location.y},${block.location.z}`);
+  debugLog(`[Shulker Debug] processPlacementRestoration triggered for player ${player.name} at block ${block.location.x},${block.location.y},${block.location.z}`);
 
   let data = pendingPlacements.get(player.id);
   if (data) {
     pendingPlacements.delete(player.id);
-    console.warn(`[Shulker Debug] Retrieved pending placement data from map for player ${player.name}`);
+    debugLog(`[Shulker Debug] Retrieved pending placement data from map for player ${player.name}`);
   } else {
-    console.warn(`[Shulker Debug] No pending placement data found in map for player ${player.name}`);
+    debugLog(`[Shulker Debug] No pending placement data found in map for player ${player.name}`);
     try {
       const equippable = player.getComponent("equippable");
       let item = equippable?.getEquipment("Mainhand");
@@ -401,10 +601,10 @@ function processPlacementRestoration(player, block) {
       }
       if (item?.typeId === SHULKER_BLOCK) {
         data = extractDataFromItem(item);
-        console.warn(`[Shulker Debug] Directly extracted data from player hand item: ${Boolean(data)}`);
+        debugLog(`[Shulker Debug] Directly extracted data from player hand item: ${Boolean(data)}`);
       }
     } catch (err) {
-      console.warn(`[Shulker Debug] Error checking hand equipment: ${err}`);
+      debugLog(`[Shulker Debug] Error checking hand equipment: ${err}`);
     }
   }
 
@@ -413,28 +613,28 @@ function processPlacementRestoration(player, block) {
     const location = { x: block.location.x, y: block.location.y, z: block.location.z };
 
     system.runTimeout(() => {
-      console.warn(`[Shulker Debug] Timeout tick 1: Restoring shulker inventory...`);
+      debugLog(`[Shulker Debug] Timeout tick 1: Restoring shulker inventory...`);
       const entity = getShulkerEntity(dimension, location);
       if (entity?.isValid) {
         const container = entity.getComponent("inventory")?.container;
         if (container) {
           deserializeContainer(container, data);
         } else {
-          console.warn(`[Shulker Debug] WARNING: Shulker entity has no inventory component!`);
+          debugLog(`[Shulker Debug] WARNING: Shulker entity has no inventory component!`);
         }
       } else {
-        console.warn(`[Shulker Debug] WARNING: Could not find valid shulker entity to restore inventory!`);
+        debugLog(`[Shulker Debug] WARNING: Could not find valid shulker entity to restore inventory!`);
       }
     }, 1);
   } else {
-    console.warn(`[Shulker Debug] Placement complete (Empty Shulker Box - no inventory data to restore).`);
+    debugLog(`[Shulker Debug] Placement complete (Empty Shulker Box - no inventory data to restore).`);
   }
 }
 
 if (world.afterEvents?.playerPlaceBlock?.subscribe) {
   world.afterEvents.playerPlaceBlock.subscribe((event) => {
     if (event.block.typeId !== SHULKER_BLOCK) return;
-    console.warn(`[Shulker Debug] afterEvents.playerPlaceBlock fired for player ${event.player?.name}`);
+    debugLog(`[Shulker Debug] afterEvents.playerPlaceBlock fired for player ${event.player?.name}`);
     processPlacementRestoration(event.player, event.block);
   });
 }
@@ -443,7 +643,7 @@ if (world.afterEvents?.playerPlaceBlock?.subscribe) {
 export function shulkerPlace(data) {
   const { block, player } = data;
   block.setPermutation(block.permutation.withState("ed:was_placed", true));
-  console.warn(`[Shulker Debug] CustomComponent ed:on_place fired for block at ${block.location.x},${block.location.y},${block.location.z}`);
+  debugLog(`[Shulker Debug] CustomComponent ed:on_place fired for block at ${block.location.x},${block.location.y},${block.location.z}`);
   if (player) {
     processPlacementRestoration(player, block);
   }
@@ -459,10 +659,10 @@ export function shulkerBreak(event) {
   const dimension = block.dimension;
   const location = { x: block.location.x, y: block.location.y, z: block.location.z };
 
-  console.warn(`[Shulker Debug] beforeEvents.playerBreakBlock fired for ${player?.name} at ${location.x},${location.y},${location.z}`);
+  debugLog(`[Shulker Debug] beforeEvents.playerBreakBlock fired for ${player?.name} at ${location.x},${location.y},${location.z}`);
 
   system.runTimeout(() => {
-    console.warn(`[Shulker Debug] shulkerBreak timeout tick 0: Processing block break and item drop...`);
+    debugLog(`[Shulker Debug] shulkerBreak timeout tick 0: Processing block break and item drop...`);
     const entity = getShulkerEntity(dimension, location);
     let lore = [];
     let data = null;
@@ -479,7 +679,7 @@ export function shulkerBreak(event) {
       }
       entity.triggerEvent("ed:despawn_event");
     } else {
-      console.warn(`[Shulker Debug] WARNING: Shulker entity was not valid or not found at break time!`);
+      debugLog(`[Shulker Debug] WARNING: Shulker entity was not valid or not found at break time!`);
     }
 
     block.setType("minecraft:air");
@@ -488,14 +688,14 @@ export function shulkerBreak(event) {
     if (data) {
       try {
         item.setDynamicProperty(DYNAMIC_PROPERTY_KEY, data);
-        console.warn(`[Shulker Debug] Saved DynamicProperty onto dropped item (${data.length} chars)`);
+        debugLog(`[Shulker Debug] Saved DynamicProperty onto dropped item (${data.length} chars)`);
       } catch (err) {
-        console.warn(`[Shulker Debug] Error setting DynamicProperty on dropped item: ${err}`);
+        debugLog(`[Shulker Debug] Error setting DynamicProperty on dropped item: ${err}`);
       }
     }
     if (lore.length) {
       item.setLore(lore);
-      console.warn(`[Shulker Debug] Set lore on dropped item: ${JSON.stringify(lore)}`);
+      debugLog(`[Shulker Debug] Set lore on dropped item: ${JSON.stringify(lore)}`);
     }
 
     let addedToInventory = false;
@@ -504,7 +704,7 @@ export function shulkerBreak(event) {
       if (inv && hasSpaceInContainer(inv, item)) {
         addItem(inv, item);
         addedToInventory = true;
-        console.warn(`[Shulker Debug] Added dropped shulker item directly to player inventory.`);
+        debugLog(`[Shulker Debug] Added dropped shulker item directly to player inventory.`);
       }
     }
 
@@ -513,7 +713,7 @@ export function shulkerBreak(event) {
       try {
         itemEntity.applyImpulse({ x: 0, y: 0.15, z: 0 });
       } catch {}
-      console.warn(`[Shulker Debug] Spawned dropped shulker item into world with impulse.`);
+      debugLog(`[Shulker Debug] Spawned dropped shulker item into world with impulse.`);
     }
 
     if (player?.isValid && player.getGameMode() !== "Creative") {

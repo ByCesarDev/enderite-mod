@@ -543,7 +543,6 @@ function restoreProxyVisual(player) {
 
 // Track which players were wearing our proxy on previous tick
 const playersWearingProxy = new Set();
-const lastLoggedChestType = new Map();
 
 /**
  * Main lightweight runtime loop: Only inspects EquipmentSlot.Chest of each player every tick.
@@ -555,13 +554,6 @@ system.runInterval(() => {
         if (!equippable) continue;
 
         const chest = equippable.getEquipment(EquipmentSlot.Chest);
-        const chestTypeId = chest ? chest.typeId : "empty";
-        const prevLoggedChest = lastLoggedChestType.get(player.id);
-        if (chestTypeId !== prevLoggedChest) {
-            lastLoggedChestType.set(player.id, chestTypeId);
-            console.warn(`[Enderite Diagnostic] Player ${player.name} Chest Slot: ${chestTypeId}`);
-        }
-
         const wasWearingProxy = playersWearingProxy.has(player.id);
 
         // Mending repair on ed:elytra_damage / broken state from XP gain
@@ -814,7 +806,6 @@ world.afterEvents.playerLeave.subscribe((event) => {
     playersWearingProxy.delete(event.playerId);
     glidingTicks.delete(event.playerId);
     playerXp.delete(event.playerId);
-    lastLoggedChestType.delete(event.playerId);
 });
 
 // Safeguard on spawn: ensure player nameTag is restored if not wearing proxy

@@ -1,4 +1,4 @@
-import { system, world } from "@minecraft/server";
+import { GameMode, system, world } from "@minecraft/server";
 import { Vector } from "../Utils.js";
 
 // Sistema de Colisão
@@ -21,16 +21,17 @@ world.afterEvents.dataDrivenEntityTrigger.subscribe(
     });
 
     if (nearestPlayer) {
+      const isCreative = nearestPlayer.getGameMode() === GameMode.Creative;
       let correctViewDirection;
       if (!collisionMode) {
         const entityView = nearestPlayer.getEntitiesFromViewDirection({
-          maxDistance: nearestPlayer.getGameMode() === "Creative" ? 5 : 3,
+          maxDistance: isCreative ? 5 : 3,
         })[0]?.entity;
         if (entityView?.id == entity.id) correctViewDirection = true;
       }
       if (collisionMode) {
         const blockView = nearestPlayer.getBlockFromViewDirection({
-          maxDistance: nearestPlayer.getGameMode() === "Creative" ? 5 : 3,
+          maxDistance: isCreative ? 5 : 3,
         })?.block;
         if (Vector.compare(blockView, block)) correctViewDirection = true;
       }
