@@ -158,7 +158,7 @@ export function mergeEnchantmentMaps(chestEnchants, gliderEnchants) {
  * - Damage: 0 (completely repaired / new)
  * - Custom name: NOT inherited
  * - Merged enchantments (different kept, same level upgraded, different levels keep max)
- * - Trim inherited (chestplate first, glider second)
+ * - Armor trims are intentionally excluded (not supported on runtime elytra proxy)
  * @param {ItemStack} chestplateStack
  * @param {ItemStack} gliderStack
  * @returns {ItemStack | null}
@@ -213,16 +213,6 @@ export function craftCombinedElytra(chestplateStack, gliderStack) {
     if (vfFinal > 0) {
         setVoidFloatingLevel(result, vfFinal);
     }
-
-    // Trim inheritance: chestplate first, glider second
-    try {
-        const chestTrim = chestplateStack.getDynamicProperty("minecraft:trim");
-        const gliderTrim = gliderStack.getDynamicProperty("minecraft:trim");
-        const selectedTrim = chestTrim || gliderTrim;
-        if (selectedTrim) {
-            result.setDynamicProperty("minecraft:trim", selectedTrim);
-        }
-    } catch {}
 
     return result;
 }

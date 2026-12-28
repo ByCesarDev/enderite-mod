@@ -8,7 +8,6 @@
 			}
 		},
 		"components": {
-			"tag:minecraft:trimmable_armors": {},
 			"minecraft:max_stack_size": 1,
 			"minecraft:cooldown": {
 				"category": "chesplate:cooldown",
@@ -49,7 +48,6 @@
 				"tags": [
 					"minecraft:is_armor",
 					"minecraft:transformable_items",
-					"minecraft:trimmable_armors",
 					"ed:custom_armor",
 					"ed:armor-9",
 					"ed:toughness-4",
