@@ -1,9 +1,6 @@
-# Auto-detect com.mojang folder for Minecraft Bedrock (GDK Roaming or legacy UWP)
-$roamingMojang = Join-Path $env:APPDATA "Minecraft Bedrock\Users\Shared\games\com.mojang"
-$localMojang = Join-Path $env:LOCALAPPDATA "Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang"
+$localMojang = "C:\Users\Usuario\AppData\Roaming\levilauncher.exe\versions\1.26.52.03\Minecraft Bedrock\Users\Shared\games\com.mojang"
 
 $comMojangPaths = @()
-if (Test-Path $roamingMojang) { $comMojangPaths += $roamingMojang }
 if (Test-Path $localMojang) { $comMojangPaths += $localMojang }
 
 if ($comMojangPaths.Count -eq 0) {

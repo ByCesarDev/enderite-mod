@@ -33,6 +33,7 @@
 		},
 		{
 			"type": "script",
+			"language": "javascript",
 			"entry": "scripts/main.js",
 			"uuid": "65f3dd07-4e48-43d5-a723-0eac81027078",
 			"version": [
