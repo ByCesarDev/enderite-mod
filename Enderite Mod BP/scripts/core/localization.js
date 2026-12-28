@@ -336,3 +336,27 @@ export const SHULKER_UPGRADE_STRINGS = {
         failed: "§cCould not upgrade this Shulker Box"
     }
 };
+
+/**
+ * Dictionary of actionbar messages for smithing item conversion (vanilla <-> clone).
+ */
+export const ITEM_CONVERSION_STRINGS = {
+    es_mx: {
+        prepared: "§aObjeto preparado para herrería",
+        restored: "§aObjeto restaurado a vanilla",
+        errorPrefix: "§c[Enderite] Error: ",
+        incompatiblePrefix: "§c[Enderite] Incompatible: "
+    },
+    es: {
+        prepared: "§aObjeto preparado para herrería",
+        restored: "§aObjeto restaurado a vanilla",
+        errorPrefix: "§c[Enderite] Error: ",
+        incompatiblePrefix: "§c[Enderite] Incompatible: "
+    },
+    en: {
+        prepared: "§aItem prepared for smithing",
+        restored: "§aItem restored to vanilla",
+        errorPrefix: "§c[Enderite] Error: ",
+        incompatiblePrefix: "§c[Enderite] Incompatible: "
+    }
+};

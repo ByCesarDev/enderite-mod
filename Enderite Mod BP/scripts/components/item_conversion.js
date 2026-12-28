@@ -1,4 +1,5 @@
 import { world, system, ItemStack, EquipmentSlot } from "@minecraft/server";
+import { getLanguage, ITEM_CONVERSION_STRINGS } from "../core/localization.js";
 
 /**
  * Registry of Vanilla items and their corresponding clone items used as bases in smithing recipes.
@@ -237,18 +238,21 @@ export function convertHeldItem(player, expectedSlot, expectedTypeId) {
     const targetTypeId = getConversionTarget(currentItem);
     if (!targetTypeId) return false;
 
+    const lang = getLanguage(player);
+    const strings = ITEM_CONVERSION_STRINGS[lang] || ITEM_CONVERSION_STRINGS.en;
+
     let targetItem;
     try {
         targetItem = buildConvertedItem(currentItem, targetTypeId);
     } catch (err) {
-        player.onScreenDisplay?.setActionBar?.(`§c[Enderite] Error: ${err?.message || err}`);
+        player.onScreenDisplay?.setActionBar?.(`${strings.errorPrefix}${err?.message || err}`);
         try { player.playSound("note.bass", { pitch: 0.7 }); } catch {}
         return false;
     }
 
     const validation = validateConvertedItem(currentItem, targetItem);
     if (!validation.valid) {
-        player.onScreenDisplay?.setActionBar?.(`§c[Enderite] Incompatible: ${validation.reason}`);
+        player.onScreenDisplay?.setActionBar?.(`${strings.incompatiblePrefix}${validation.reason}`);
         try { player.playSound("note.bass", { pitch: 0.7 }); } catch {}
         return false;
     }
@@ -272,11 +276,7 @@ export function convertHeldItem(player, expectedSlot, expectedTypeId) {
     }
 
     const isClone = VANILLA_TO_CLONE.has(currentItem.typeId);
-    if (isClone) {
-        player.onScreenDisplay?.setActionBar?.(`§aObjeto preparado para herrería (§f${targetItem.typeId}§a)`);
-    } else {
-        player.onScreenDisplay?.setActionBar?.(`§aObjeto restaurado a vanilla (§f${targetItem.typeId}§a)`);
-    }
+    player.onScreenDisplay?.setActionBar?.(isClone ? strings.prepared : strings.restored);
 
     try {
         player.playSound("block.smithing_table.use", { pitch: isClone ? 1.2 : 0.9, volume: 0.8 });
