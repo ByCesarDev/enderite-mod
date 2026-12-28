@@ -27,6 +27,14 @@ const upgradeCooldowns = new Map();
 const upgradingBlocks = new Set();
 const DEBUG_SHULKER = false;
 
+function isCreativePlayer(player) {
+  try {
+    return String(player?.getGameMode?.() ?? "").toLowerCase() === "creative";
+  } catch {
+    return false;
+  }
+}
+
 function isVanillaShulkerBox(typeId) {
   if (!typeId || typeof typeId !== "string") return false;
   return (
@@ -325,7 +333,7 @@ world.afterEvents.dataDrivenEntityTrigger.subscribe(
       }
 
       const entitiesInView = player.getEntitiesFromViewDirection({
-        maxDistance: player.getGameMode() === "Creative" ? 5 : 3,
+        maxDistance: isCreativePlayer(player) ? 5 : 3,
         families: ["ed:shulker"],
       });
 
@@ -471,7 +479,7 @@ if (world.beforeEvents?.playerInteractWithBlock?.subscribe) {
           const currentBlock = dimension.getBlock(loc);
           if (!currentBlock || !isVanillaShulkerBox(currentBlock.typeId)) return;
 
-          const isCreative = player.getGameMode() === GameMode.Creative;
+          const isCreative = isCreativePlayer(player);
           const playerInv = player.getComponent("inventory")?.container;
           if (!isCreative) {
             if (!playerInv || countItemInContainer(playerInv, ENDERITE_INGOT_ID) < UPGRADE_INGOT_COST) {
@@ -699,7 +707,7 @@ export function shulkerBreak(event) {
     }
 
     let addedToInventory = false;
-    if (player?.isValid && player.getGameMode() !== "Creative") {
+    if (player?.isValid && !isCreativePlayer(player)) {
       const inv = player.getComponent("inventory")?.container;
       if (inv && hasSpaceInContainer(inv, item)) {
         addItem(inv, item);
@@ -716,7 +724,7 @@ export function shulkerBreak(event) {
       debugLog(`[Shulker Debug] Spawned dropped shulker item into world with impulse.`);
     }
 
-    if (player?.isValid && player.getGameMode() !== "Creative") {
+    if (player?.isValid && !isCreativePlayer(player)) {
       const equippable = player.getComponent("equippable");
       const tool = equippable?.getEquipment("Mainhand");
       if (tool?.typeId) {

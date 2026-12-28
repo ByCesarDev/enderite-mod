@@ -21,7 +21,7 @@ world.afterEvents.dataDrivenEntityTrigger.subscribe(
     });
 
     if (nearestPlayer) {
-      const isCreative = nearestPlayer.getGameMode() === GameMode.Creative;
+      const isCreative = String(nearestPlayer.getGameMode?.() ?? "").toLowerCase() === "creative";
       let correctViewDirection;
       if (!collisionMode) {
         const entityView = nearestPlayer.getEntitiesFromViewDirection({
